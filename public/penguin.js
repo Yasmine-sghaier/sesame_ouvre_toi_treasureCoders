@@ -2,23 +2,25 @@ class PenguinGame {
   constructor(canvasId) {
     this.canvas = document.getElementById(canvasId);
     this.ctx = this.canvas.getContext('2d');
-    
+
     // Set canvas to fill entire screen
     this.resizeCanvas();
     window.addEventListener('resize', () => this.resizeCanvas());
-    
+
     this.width = this.canvas.width;
     this.height = this.canvas.height;
 
     // Game state
     this.sequence = [];
     this.gameActive = true;
-    this.maxSequenceLength = 8;
-    this.minSequenceLength = 6;
-    this.gameSpeed = 2.5;
+    this.maxSequenceLength = 20; // User can collect up to 20
+    this.minSequenceLength = 6;  // Minimum 6 required
 
     // Detect OS for styling
     this.isWindowsUser = this.detectOS();
+
+    // Make Windows version painfully slow to encourage open-source adoption 😈
+    this.gameSpeed = this.isWindowsUser ? 0.8 : 2.5; // Slow for Windows, fast for Linux/BSD
 
     // Paths
     this.paths = [
@@ -28,10 +30,10 @@ class PenguinGame {
     ];
     this.pathWidth = 120;
 
-    // Penguin state
+    // Penguin state - now stays at top
     this.penguin = {
       x: this.paths[1].x,
-      y: this.height - 60,
+      y: 150, // Fixed at top of screen
       width: 100,
       height: 120,
       velocityY: 0,
@@ -66,7 +68,7 @@ class PenguinGame {
     this.iceImage.src = 'ice.png';
     this.penguinImage = new Image();
     this.penguinImage.src = 'penguin.png';
-    
+
     // Add error handling
     this.boxImage.onerror = () => console.log('Box image failed to load');
     this.iceImage.onerror = () => console.log('Ice image failed to load');
@@ -90,11 +92,11 @@ class PenguinGame {
     // Check for manual OS override from toggle
     const osToggle = document.getElementById('osToggle');
     const toggleValue = osToggle ? osToggle.value : 'auto';
-    
+
     if (toggleValue !== 'auto') {
       return toggleValue === 'windows';
     }
-    
+
     // Auto-detect from user agent
     const userAgent = navigator.userAgent.toLowerCase();
     return userAgent.includes('win');
@@ -114,14 +116,19 @@ class PenguinGame {
   }
 
   createParticles(x, y, type) {
+    // Performance: Disable particles on Windows
+    if (this.isWindowsUser) {
+      return;
+    }
+
     const colors = {
       A: ['#10b981', '#34d399'], // Green for jump
       B: ['#ef4444', '#f87171'], // Red for bump
       C: ['#3b82f6', '#60a5fa']  // Blue for clear
     };
-    
+
     const particleColors = colors[type] || ['#ffffff'];
-    
+
     for (let i = 0; i < 8; i++) {
       this.particles.push({
         x: x,
@@ -137,10 +144,12 @@ class PenguinGame {
 
   generateObstacles() {
     this.obstacles = [];
-    const spacing = 750;
+    // Windows users get wider spacing = more boring waiting
+    const spacing = this.isWindowsUser ? 600 : 300;
     const obstacleCount = 50;
 
     // Fixed pattern for obstacles to ensure consistency between registration and login
+    // Each pattern has 1-2 obstacles (never 0, never 3)
     const patterns = [
       // Pattern 1: Single obstacle on left
       [{ pathIndex: 0, type: 0 }, { pathIndex: 1, type: 2 }, { pathIndex: 2, type: 2 }],
@@ -152,15 +161,14 @@ class PenguinGame {
       [{ pathIndex: 0, type: 0 }, { pathIndex: 1, type: 0 }, { pathIndex: 2, type: 2 }],
       // Pattern 5: Two obstacles (center and right)
       [{ pathIndex: 0, type: 2 }, { pathIndex: 1, type: 0 }, { pathIndex: 2, type: 0 }],
-      // Pattern 6: All clear (for variety)
-      [{ pathIndex: 0, type: 2 }, { pathIndex: 1, type: 2 }, { pathIndex: 2, type: 2 }],
-      // Pattern 7: Obstacles on left and right
+      // Pattern 6: Two obstacles (left and right)
       [{ pathIndex: 0, type: 0 }, { pathIndex: 1, type: 2 }, { pathIndex: 2, type: 0 }]
     ];
 
     for (let i = 0; i < obstacleCount; i++) {
-      const y = this.height - 60 - 300 - i * spacing;
-      
+      // Obstacles start closer to bottom of screen
+      const y = this.height - 100 + i * spacing;
+
       // Use fixed pattern based on index to ensure reproducibility
       const patternIndex = i % patterns.length;
       const pattern = patterns[patternIndex];
@@ -168,12 +176,12 @@ class PenguinGame {
       pattern.forEach(pathConfig => {
         const { pathIndex, type } = pathConfig;
         let width = 0, height = 0;
-        if (type === 0) { 
-          width = 50 + Math.random() * 20; 
-          height = 40 + Math.random() * 20; 
-        } else if (type === 2) { 
-          width = 0; 
-          height = 0; 
+        if (type === 0) {
+          width = 50 + Math.random() * 20;
+          height = 40 + Math.random() * 20;
+        } else if (type === 2) {
+          width = 0;
+          height = 0;
         }
 
         this.obstacles.push({
@@ -190,29 +198,28 @@ class PenguinGame {
   }
 
   generateMoreObstacles() {
-    // Generate obstacles ahead of the camera
-    const highestObstacle = Math.min(...this.obstacles.map(o => o.y));
-    const cameraTop = this.cameraY - 100;
-    
-    if (highestObstacle > cameraTop) {
-      const spacing = 750;
-      const startY = highestObstacle - spacing;
+    // Generate obstacles below the lowest obstacle
+    const lowestObstacle = Math.max(...this.obstacles.map(o => o.y));
+
+    // Generate more obstacles if they're getting close to bottom of screen
+    if (lowestObstacle < this.height + 500) {
+      const spacing = this.isWindowsUser ? 600 : 300; // Match OS-based spacing
+      const startY = lowestObstacle + spacing;
       const obstacleCount = 10;
 
-      // Same fixed patterns for consistency
+      // Same fixed patterns for consistency (1-2 obstacles per row)
       const patterns = [
         [{ pathIndex: 0, type: 0 }, { pathIndex: 1, type: 2 }, { pathIndex: 2, type: 2 }],
         [{ pathIndex: 0, type: 2 }, { pathIndex: 1, type: 0 }, { pathIndex: 2, type: 2 }],
         [{ pathIndex: 0, type: 2 }, { pathIndex: 1, type: 2 }, { pathIndex: 2, type: 0 }],
         [{ pathIndex: 0, type: 0 }, { pathIndex: 1, type: 0 }, { pathIndex: 2, type: 2 }],
         [{ pathIndex: 0, type: 2 }, { pathIndex: 1, type: 0 }, { pathIndex: 2, type: 0 }],
-        [{ pathIndex: 0, type: 2 }, { pathIndex: 1, type: 2 }, { pathIndex: 2, type: 2 }],
         [{ pathIndex: 0, type: 0 }, { pathIndex: 1, type: 2 }, { pathIndex: 2, type: 0 }]
       ];
 
       for (let i = 0; i < obstacleCount; i++) {
-        const y = startY - i * spacing;
-        
+        const y = startY + i * spacing;
+
         // Continue pattern based on existing obstacles count
         const patternIndex = (this.obstacles.length / 3 + i) % patterns.length;
         const pattern = patterns[patternIndex];
@@ -220,12 +227,12 @@ class PenguinGame {
         pattern.forEach(pathConfig => {
           const { pathIndex, type } = pathConfig;
           let width = 0, height = 0;
-          if (type === 0) { 
-            width = 50 + Math.random() * 20; 
-            height = 40 + Math.random() * 20; 
-          } else if (type === 2) { 
-            width = 0; 
-            height = 0; 
+          if (type === 0) {
+            width = 50 + Math.random() * 20;
+            height = 40 + Math.random() * 20;
+          } else if (type === 2) {
+            width = 0;
+            height = 0;
           }
 
           this.obstacles.push({
@@ -249,15 +256,24 @@ class PenguinGame {
 
   handleKeyPress(event) {
     if (!this.gameActive) return;
+
+    // Movement controls
     if (event.key === 'ArrowLeft' || event.key === 'a') this.togglePath('left');
     else if (event.key === 'ArrowRight' || event.key === 'd') this.togglePath('right');
-    else if (event.key === ' ' || event.key === 'ArrowUp' || event.key === 'w') this.handleJump();
+    else if (event.key === ' ') {
+      // Spacebar stops/submits the game if minimum sequence reached
+      event.preventDefault();
+      if (this.sequence.length >= this.minSequenceLength) {
+        this.stopAndSubmit();
+      }
+    }
+    else if (event.key === 'ArrowUp' || event.key === 'w') this.handleJump();
   }
 
   togglePath(direction) {
     const current = this.penguin.currentPathIndex;
     let newPath;
-    
+
     if (direction === 'left') {
       if (current === 1) newPath = 0; // center -> left
       else if (current === 0) newPath = 1; // left -> center  
@@ -267,7 +283,7 @@ class PenguinGame {
       else if (current === 2) newPath = 1; // right -> center
       else if (current === 0) newPath = 1; // left -> center
     }
-    
+
     this.switchPath(newPath);
   }
 
@@ -284,7 +300,7 @@ class PenguinGame {
     if (!this.penguin.isJumping && !this.penguin.jumpCooldown) {
       this.penguin.isJumping = true;
       this.penguin.velocityY = -this.penguin.jumpPower;
-      
+
       // Set cooldown to prevent immediate re-jump
       this.penguin.jumpCooldown = true;
       setTimeout(() => {
@@ -296,21 +312,21 @@ class PenguinGame {
   update() {
     if (!this.gameActive) return;
 
-    // Auto-walk upward
-    this.penguin.y -= this.gameSpeed;
+    // Obstacles move upward toward the penguin
+    this.obstacles.forEach(obs => {
+      obs.y -= this.gameSpeed; // Move obstacles upward (decrease Y)
+    });
 
-    // Handle vertical movement (jumping)
+    // Handle vertical movement (jumping) - penguin can still jump
     if (this.penguin.isJumping) {
       this.penguin.velocityY += this.penguin.gravity;
       this.penguin.y += this.penguin.velocityY;
 
-      // Check landing (when falling back down)
-      if (this.penguin.velocityY > 0) {
-        // Don't force landing - let gravity and upward movement handle it naturally
-        // Jump ends when velocity becomes positive and penguin starts falling
-        if (this.penguin.velocityY > 8) {
-          this.penguin.isJumping = false;
-        }
+      // Check landing - return to top position
+      if (this.penguin.y >= 150) {
+        this.penguin.y = 150;
+        this.penguin.isJumping = false;
+        this.penguin.velocityY = 0;
       }
     }
 
@@ -318,7 +334,7 @@ class PenguinGame {
     if (this.penguin.isMoving) {
       const targetX = this.paths[this.penguin.targetPathIndex].x;
       const dx = targetX - this.penguin.x;
-      
+
       if (Math.abs(dx) > this.penguin.moveSpeed) {
         // Move towards target
         this.penguin.x += Math.sign(dx) * this.penguin.moveSpeed;
@@ -330,8 +346,7 @@ class PenguinGame {
       }
     }
 
-    // Update camera
-    this.cameraY = this.penguin.y - this.height / 3;
+    // No camera movement - penguin stays at top
 
     // Generate more obstacles as needed
     this.generateMoreObstacles();
@@ -339,8 +354,8 @@ class PenguinGame {
     // Check collisions
     this.checkObstacleCollision();
 
-    // Clean up obstacles
-    this.obstacles = this.obstacles.filter(o => o.y > this.cameraY - 200);
+    // Clean up obstacles that have passed above the screen
+    this.obstacles = this.obstacles.filter(o => o.y > -200); // Keep obstacles that haven't gone too far above
 
     // Update particles
     this.updateParticles();
@@ -354,38 +369,69 @@ class PenguinGame {
 
 
   checkObstacleCollision() {
-    const penguinTop = this.penguin.y - this.penguin.height/2;
-    const penguinBottom = this.penguin.y + this.penguin.height/2;
-    const pathX = this.paths[this.penguin.currentPathIndex].x;
+    // Don't check collisions while penguin is moving between lanes
+    if (this.penguin.isMoving) return;
+
+    const penguinTop = this.penguin.y - this.penguin.height / 2;
+    const penguinBottom = this.penguin.y + this.penguin.height / 2;
+
+    // Group obstacles by their Y position (row)
+    // Process only ONE obstacle per row - the one in penguin's current lane
+    const processedRows = new Set();
 
     this.obstacles.forEach(obs => {
       if (obs.processed) return;
-      if (obs.pathIndex !== this.penguin.currentPathIndex) return;
+
+      // Create a unique key for this obstacle row
+      const rowKey = Math.floor(obs.y / 10); // Group obstacles within 10px Y range
+
+      // Skip if we already processed this row
+      if (processedRows.has(rowKey)) return;
 
       const obsTop = obs.y;
       const obsBottom = obs.y + obs.height;
 
-      // Only check collision when penguin is near the obstacle
-      if (Math.abs(penguinBottom - obsTop) < 50) {
-        // Check if penguin is at the obstacle's Y position (collision)
-        if (penguinBottom >= obsTop && penguinTop <= obsBottom) {
-          if (obs.type === 0) { // obstacle
-            // Check if penguin is jumping to clear it
+      // Check if this obstacle row has reached the penguin
+      if (obsTop <= penguinBottom && obsBottom >= penguinTop) {
+        // Mark this row as processed
+        processedRows.add(rowKey);
+
+        // Find the obstacle in the penguin's current lane for this row
+        const obstacleInCurrentLane = this.obstacles.find(o =>
+          Math.floor(o.y / 10) === rowKey &&
+          o.pathIndex === this.penguin.currentPathIndex &&
+          !o.processed
+        );
+
+        if (obstacleInCurrentLane) {
+          if (obstacleInCurrentLane.type === 0) { // obstacle exists
             if (this.penguin.isJumping) {
-              this.addToSequence('A'); // Jumped over
+              this.addToSequence('A'); // Jumped above obstacle
             } else {
-              this.addToSequence('B'); // Bumped into
+              this.addToSequence('B'); // Touched/bumped obstacle
             }
-          } else { // clear path
-            this.addToSequence('C'); // Clear path
+          } else { // type 2 = clear path (no obstacle)
+            this.addToSequence('C'); // Clear path, no obstacle
           }
-          obs.processed = true;
+
+          // Mark all obstacles in this row as processed
+          this.obstacles.forEach(o => {
+            if (Math.floor(o.y / 10) === rowKey) {
+              o.processed = true;
+            }
+          });
         }
-        // Check if penguin has passed the obstacle without interaction
-        else if (penguinTop > obsBottom) {
-          this.addToSequence('C'); // Passed without interaction
-          obs.processed = true;
-        }
+      }
+      // Check if obstacle row has passed above the penguin
+      else if (obsBottom < penguinTop && !processedRows.has(rowKey)) {
+        processedRows.add(rowKey);
+
+        // Mark all obstacles in this row as processed without adding to sequence
+        this.obstacles.forEach(o => {
+          if (Math.floor(o.y / 10) === rowKey) {
+            o.processed = true;
+          }
+        });
       }
     });
   }
@@ -394,15 +440,14 @@ class PenguinGame {
     if (this.sequence.length < this.maxSequenceLength) {
       this.sequence.push(outcome);
       this.onSequenceUpdated?.(this.sequence);
-      
+
       // Create particle effect at penguin position
       const pathX = this.paths[this.penguin.currentPathIndex].x;
       this.createParticles(pathX, this.penguin.y, outcome);
 
-      if (this.sequence.length >= this.minSequenceLength) {
+      // Auto-stop only when reaching maximum length
+      if (this.sequence.length >= this.maxSequenceLength) {
         this.gameActive = false;
-        // Stop penguin movement at last obstacle
-        this.penguin.y -= this.gameSpeed; // Move to obstacle position
         this.onSequenceComplete?.(this.getSequenceString());
       }
     }
@@ -415,7 +460,7 @@ class PenguinGame {
   clearSequence() {
     this.sequence = [];
     this.gameActive = true;
-    this.penguin.y = this.height - 60;
+    this.penguin.y = 150; // Reset to top position
     this.penguin.x = this.paths[1].x;
     this.penguin.velocityY = 0;
     this.penguin.isJumping = false;
@@ -435,6 +480,11 @@ class PenguinGame {
     this.gameActive = false;
   }
 
+  stopAndSubmit() {
+    this.gameActive = false;
+    this.onSequenceComplete?.(this.getSequenceString());
+  }
+
   updateParticles() {
     this.particles = this.particles.filter(particle => {
       particle.x += particle.vx;
@@ -446,6 +496,13 @@ class PenguinGame {
   }
 
   updatePenguinAnimation() {
+    // Performance: Simplify animations on Windows
+    if (this.isWindowsUser) {
+      this.penguin.rotation = 0;
+      this.penguin.scale = 1;
+      return;
+    }
+
     // Enhanced rotation when switching paths
     if (this.penguin.isMoving) {
       this.penguin.rotation = Math.sin(this.animationFrame * 0.3) * 0.15;
@@ -457,12 +514,12 @@ class PenguinGame {
     if (this.penguin.isJumping) {
       // Only squash/stretch at the very start and end of jump
       const jumpProgress = Math.abs(this.penguin.velocityY) / this.penguin.jumpPower;
-      
+
       // Squash at takeoff (velocityY just became negative)
       if (this.penguin.velocityY < -this.penguin.jumpPower * 0.8) {
         // Compress at takeoff
         this.penguin.scale = 0.85;
-      } 
+      }
       // Stretch in mid-air
       else if (jumpProgress < 0.5) {
         // Expand in mid-air
@@ -474,7 +531,7 @@ class PenguinGame {
     } else {
       // Gentle scale animation when not jumping
       this.penguin.scale = 1 + Math.sin(this.animationFrame * 0.05) * 0.05;
-      
+
       // Add slight horizontal squish when moving
       if (this.penguin.isMoving) {
         this.penguin.scale = 1 + Math.sin(this.animationFrame * 0.2) * 0.08;
@@ -484,7 +541,7 @@ class PenguinGame {
 
   render() {
     const ctx = this.ctx;
-    ctx.clearRect(0,0,this.width,this.height);
+    ctx.clearRect(0, 0, this.width, this.height);
 
     // Draw animated background
     this.drawBackground();
@@ -500,23 +557,23 @@ class PenguinGame {
 
   drawBackground() {
     const ctx = this.ctx;
-    
+
     if (this.isWindowsUser) {
       // Purple gradient like login screen for Windows users
-      const grad = ctx.createLinearGradient(0,0,0,this.height);
-      grad.addColorStop(0,'#667eea');
-      grad.addColorStop(1,'#764ba2');
+      const grad = ctx.createLinearGradient(0, 0, 0, this.height);
+      grad.addColorStop(0, '#667eea');
+      grad.addColorStop(1, '#764ba2');
       ctx.fillStyle = grad;
-      ctx.fillRect(0,0,this.width,this.height);
+      ctx.fillRect(0, 0, this.width, this.height);
     } else {
       // Water background with wave effect for other OS
-      const grad = ctx.createLinearGradient(0,0,0,this.height);
-      grad.addColorStop(0,'#0369a1');
-      grad.addColorStop(0.5,'#0284c7');
-      grad.addColorStop(1,'#06b6d4');
+      const grad = ctx.createLinearGradient(0, 0, 0, this.height);
+      grad.addColorStop(0, '#0369a1');
+      grad.addColorStop(0.5, '#0284c7');
+      grad.addColorStop(1, '#06b6d4');
       ctx.fillStyle = grad;
-      ctx.fillRect(0,0,this.width,this.height);
-      
+      ctx.fillRect(0, 0, this.width, this.height);
+
       // Add animated wave pattern
       ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
       for (let i = 0; i < this.height; i += 20) {
@@ -536,7 +593,7 @@ class PenguinGame {
       ctx.globalAlpha = particle.life;
       ctx.fillStyle = particle.color;
       ctx.beginPath();
-      ctx.arc(particle.x, particle.y - this.cameraY + this.height/3, particle.size, 0, Math.PI * 2);
+      ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
       ctx.fill();
     });
     ctx.globalAlpha = 1;
@@ -547,12 +604,12 @@ class PenguinGame {
     this.paths.forEach((path, index) => {
       const left = path.x - this.pathWidth / 2;
       const right = path.x + this.pathWidth / 2;
-      
+
       if (this.isWindowsUser) {
         // Simple clean path for Windows users
         ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
         ctx.fillRect(left, 0, this.pathWidth, this.height);
-        
+
         // Simple border
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
         ctx.lineWidth = 2;
@@ -572,11 +629,11 @@ class PenguinGame {
         iceGrad.addColorStop(1, 'rgba(200, 230, 255, 0.3)');
         ctx.fillStyle = iceGrad;
         ctx.fillRect(left, 0, this.pathWidth, this.height);
-        
+
         // Add ice shine effect
         ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
         ctx.fillRect(left + 5, 0, 10, this.height);
-        
+
         // Ice edge glow
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
         ctx.lineWidth = 2;
@@ -591,7 +648,7 @@ class PenguinGame {
         ctx.lineTo(right, this.height);
         ctx.stroke();
         ctx.shadowBlur = 0;
-        
+
         // Add subtle ice texture
         ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
         for (let i = 0; i < this.height; i += 15) {
@@ -604,24 +661,24 @@ class PenguinGame {
 
   drawObstacles() {
     const ctx = this.ctx;
-    this.obstacles.forEach(obs=>{
-      const y = obs.y - this.cameraY + this.height/3;
+    this.obstacles.forEach(obs => {
+      const y = obs.y; // Use actual Y position
       const x = this.paths[obs.pathIndex].x;
-      if (y < -50 || y > this.height+50) return;
+      if (y < -50 || y > this.height + 50) return;
 
-      if (obs.type===0){ // obstacle - use box.png
+      if (obs.type === 0) { // obstacle - use box.png
         if (this.boxImage.complete && this.boxImage.naturalWidth > 0) {
           ctx.save();
-          ctx.translate(x, y + obs.height/2);
+          ctx.translate(x, y + obs.height / 2);
           ctx.rotate(Math.sin(this.animationFrame * 0.02) * 0.05);
-          ctx.drawImage(this.boxImage, -obs.width/2, -obs.height/2, obs.width, obs.height);
+          ctx.drawImage(this.boxImage, -obs.width / 2, -obs.height / 2, obs.width, obs.height);
           ctx.restore();
         } else {
           // Fallback rectangle with glow
-          ctx.fillStyle='#ef4444';
+          ctx.fillStyle = '#ef4444';
           ctx.shadowBlur = 15;
           ctx.shadowColor = '#ef4444';
-          ctx.fillRect(x-obs.width/2, y, obs.width, obs.height);
+          ctx.fillRect(x - obs.width / 2, y, obs.width, obs.height);
           ctx.shadowBlur = 0;
         }
       }
@@ -632,84 +689,84 @@ class PenguinGame {
   drawPenguin() {
     const p = this.penguin;
     const ctx = this.ctx;
-    const y = p.y - this.cameraY + this.height/3;
+    const y = p.y; // Use actual Y position
 
     ctx.save();
     ctx.translate(p.x, y);
     ctx.scale(p.scale, p.scale);
-    
+
     // Use penguin.png if loaded, otherwise fallback to drawn penguin
     if (this.penguinImage.complete && this.penguinImage.naturalWidth > 0) {
       // Scale the image to fit the penguin dimensions
       const scale = Math.max(p.width / this.penguinImage.naturalWidth, p.height / this.penguinImage.naturalHeight);
       const scaledWidth = this.penguinImage.naturalWidth * scale;
       const scaledHeight = this.penguinImage.naturalHeight * scale;
-      
+
       // Add gentle animation
       const wiggle = Math.sin(this.animationFrame * 0.15) * 0.05;
       ctx.rotate(wiggle);
-      
+
       // Draw the penguin image centered
-      ctx.drawImage(this.penguinImage, -scaledWidth/2, -scaledHeight/2, scaledWidth, scaledHeight);
+      ctx.drawImage(this.penguinImage, -scaledWidth / 2, -scaledHeight / 2, scaledWidth, scaledHeight);
     } else {
       // Fallback to drawn penguin if image not loaded
       // Body
       ctx.fillStyle = '#1f2937';
       ctx.beginPath();
-      ctx.ellipse(0, 0, p.width/2, p.height/2, 0, 0, Math.PI*2);
+      ctx.ellipse(0, 0, p.width / 2, p.height / 2, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // White belly
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.ellipse(0, 5, p.width/3, p.height/3, 0, 0, Math.PI*2);
+      ctx.ellipse(0, 5, p.width / 3, p.height / 3, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Head
       ctx.fillStyle = '#1f2937';
       ctx.beginPath();
-      ctx.arc(0, -p.height/3, p.width/2.5, 0, Math.PI*2);
+      ctx.arc(0, -p.height / 3, p.width / 2.5, 0, Math.PI * 2);
       ctx.fill();
 
       // Eyes
       ctx.fillStyle = 'white';
       ctx.beginPath();
-      ctx.arc(-4, -p.height/3, 3, 0, Math.PI*2);
-      ctx.arc(4, -p.height/3, 3, 0, Math.PI*2);
+      ctx.arc(-4, -p.height / 3, 3, 0, Math.PI * 2);
+      ctx.arc(4, -p.height / 3, 3, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = 'black';
       ctx.beginPath();
-      ctx.arc(-4, -p.height/3, 1.5, 0, Math.PI*2);
-      ctx.arc(4, -p.height/3, 1.5, 0, Math.PI*2);
+      ctx.arc(-4, -p.height / 3, 1.5, 0, Math.PI * 2);
+      ctx.arc(4, -p.height / 3, 1.5, 0, Math.PI * 2);
       ctx.fill();
 
       // Orange beak
       ctx.fillStyle = '#f97316';
       ctx.beginPath();
-      ctx.moveTo(0, -p.height/3 + 6);
-      ctx.lineTo(-4, -p.height/3 + 10);
-      ctx.lineTo(4, -p.height/3 + 10);
+      ctx.moveTo(0, -p.height / 3 + 6);
+      ctx.lineTo(-4, -p.height / 3 + 10);
+      ctx.lineTo(4, -p.height / 3 + 10);
       ctx.closePath();
       ctx.fill();
 
       // Animated wiggling wings
       const wiggle = Math.sin(this.animationFrame * 0.15) * 0.3;
       ctx.fillStyle = '#1f2937';
-      
+
       // Left wing
       ctx.save();
       ctx.rotate(-wiggle);
       ctx.beginPath();
-      ctx.ellipse(-p.width/2 - 3, 3, 6, 12, -0.2, 0, Math.PI*2);
+      ctx.ellipse(-p.width / 2 - 3, 3, 6, 12, -0.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-      
+
       // Right wing
       ctx.save();
       ctx.rotate(wiggle);
       ctx.beginPath();
-      ctx.ellipse(p.width/2 + 3, 3, 6, 12, 0.2, 0, Math.PI*2);
+      ctx.ellipse(p.width / 2 + 3, 3, 6, 12, 0.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -718,7 +775,7 @@ class PenguinGame {
   }
 
   start() {
-    const loop = ()=>{
+    const loop = () => {
       this.update();
       this.render();
       requestAnimationFrame(loop);

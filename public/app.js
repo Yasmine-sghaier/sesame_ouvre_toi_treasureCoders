@@ -182,7 +182,6 @@ class PenguinLoginApp {
     // Login screen
     document.getElementById('loginBtn').addEventListener('click', () => this.startLogin());
     document.getElementById('registerBtn').addEventListener('click', () => this.startRegister());
-    document.getElementById('forgotBtn').addEventListener('click', () => this.startRecovery());
 
     // Game screen
     document.getElementById('backBtn').addEventListener('click', () => this.goBackToLogin());
